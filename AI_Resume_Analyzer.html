@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Resume Analyzer</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    :root { --navy:#14213d; --blue:#2563eb; --bg:#f4f7fb; --muted:#64748b; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:Arial, sans-serif; background:var(--bg); color:#172033; }
+    header { background:linear-gradient(120deg,#14213d,#2563eb); color:white; padding:34px 20px; text-align:center; }
+    header h1 { margin:0 0 9px; font-size:30px; }
+    header p { margin:0; opacity:.9; }
+    main { max-width:980px; margin:28px auto; padding:0 16px; }
+    .card { background:white; border-radius:16px; padding:24px; margin-bottom:20px; box-shadow:0 6px 24px rgba(15,23,42,.07); }
+    label { display:block; font-weight:700; margin:12px 0 8px; }
+    input, select { width:100%; padding:12px; border:1px solid #cbd5e1; border-radius:9px; background:white; font-size:15px; }
+    button { background:var(--blue); color:white; border:0; padding:12px 20px; border-radius:9px; font-weight:700; cursor:pointer; margin-top:16px; }
+    button:hover { background:#1d4ed8; }
+    .hint,.muted { color:var(--muted); font-size:13px; line-height:1.5; }
+    .metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:18px 0; }
+    .metric { background:#eff6ff; padding:18px; border-radius:12px; text-align:center; }
+    .metric strong { display:block; color:#1d4ed8; font-size:27px; margin-bottom:5px; }
+    .columns { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+    .pill { display:inline-block; padding:7px 10px; border-radius:20px; margin:4px; background:#dcfce7; color:#166534; font-size:13px; }
+    .pill.missing { background:#fef3c7; color:#92400e; }
+    li { margin:9px 0; line-height:1.5; }
+    #results { display:none; }
+    .bar { height:12px; border-radius:20px; background:#e2e8f0; overflow:hidden; }
+    .bar span { display:block; height:100%; background:#2563eb; width:0; }
+    footer { text-align:center; color:var(--muted); padding:20px; font-size:13px; }
+    @media(max-width:650px) { .metrics,.columns { grid-template-columns:1fr; } header h1 {font-size:24px;} }
+  </style>
+</head>
+<body>
+<header>
+  <h1>AI-Powered Resume Analyzer</h1>
+  <p>Check your resume against a target role and discover skills to improve.</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Analyze your resume</h2>
+    <p class="muted">Upload a text-based PDF or TXT file, then choose the job role you are targeting.</p>
+    <label for="resumeFile">Resume file</label>
+    <input id="resumeFile" type="file" accept=".pdf,.txt" />
+    <label for="role">Target job role</label>
+    <select id="role">
+      <option>Python Developer</option>
+      <option>Data Analyst</option>
+      <option>Web Developer</option>
+      <option>Machine Learning Engineer</option>
+    </select>
+    <button id="analyzeBtn">Analyze Resume</button>
+    <p id="status" class="hint" aria-live="polite"></p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>Analysis results</h2>
+    <div class="metrics">
+      <div class="metric"><strong id="score">0/100</strong>Prototype match score</div>
+      <div class="metric"><strong id="skillCount">0/0</strong>Matched skills</div>
+      <div class="metric"><strong id="sectionCount">0/5</strong>Sections detected</div>
+    </div>
+    <div class="bar"><span id="scoreBar"></span></div>
+    <div class="columns">
+      <div>
+        <h3>Skills found</h3>
+        <div id="foundSkills"></div>
+      </div>
+      <div>
+        <h3>Skills to consider</h3>
+        <div id="missingSkills"></div>
+      </div>
+    </div>
+    <h3>Resume improvement suggestions</h3>
+    <ul id="suggestions"></ul>
+    <button id="downloadBtn">Download analysis report</button>
+    <details style="margin-top:18px">
+      <summary>View extracted resume text</summary>
+      <pre id="resumeText" style="white-space:pre-wrap;max-height:260px;overflow:auto"></pre>
+    </details>
+  </section>
+  <section class="card">
+    <h3>About this prototype</h3>
+    <p class="muted">This beginner-friendly project uses keyword matching and a simple heuristic score. It is not an official ATS score or a trained AI model. Scanned/image-only PDFs need OCR before their text can be analyzed. Do not add skills to your resume unless you genuinely have them.</p>
+  </section>
+</main>
+<footer>Python Hackathon Project • AI Resume Analyzer</footer>
+
+<script>
+  if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  }
+
+  const roleSkills = {
+    "Python Developer": ["python","sql","git","oop","flask","django","api","pandas","numpy","testing","data structures"],
+    "Data Analyst": ["python","sql","excel","power bi","tableau","pandas","numpy","statistics","data visualization","data cleaning"],
+    "Web Developer": ["html","css","javascript","react","python","sql","git","api","responsive design","flask"],
+    "Machine Learning Engineer": ["python","machine learning","scikit-learn","pandas","numpy","statistics","deep learning","tensorflow","pytorch","sql","data preprocessing"]
+  };
+  const sections = {
+    "Contact details":["email","phone","linkedin","github"],
+    "Education":["education","bachelor","degree","university","college"],
+    "Skills":["skills","technical skills","technologies"],
+    "Projects":["projects","project"],
+    "Experience":["experience","internship","work history"]
+  };
+  let reportText = "";
+
+  function escapeRegExp(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  function hasTerm(text, term) {
+    return new RegExp("(^|[^a-z0-9])" + escapeRegExp(term.toLowerCase()) + "([^a-z0-9]|$)", "i").test(text);
+  }
+
+  async function readResume(file) {
+    if (file.name.toLowerCase().endsWith(".txt")) return await file.text();
+    if (!window.pdfjsLib) throw new Error("PDF reader could not load. Check your internet connection, or upload a TXT file.");
+    const data = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({data}).promise;
+    let allText = "";
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      allText += content.items.map(item => item.str).join(" ") + "\n";
+    }
+    return allText;
+  }
+
+  document.getElementById("analyzeBtn").addEventListener("click", async () => {
+    const file = document.getElementById("resumeFile").files[0];
+    const status = document.getElementById("status");
+    if (!file) { status.textContent = "Please choose a PDF or TXT resume first."; return; }
+    status.textContent = "Reading and analyzing your resume...";
+    try {
+      const raw = await readResume(file);
+      if (!raw.trim()) throw new Error("No readable text found. This may be a scanned PDF; try a text-based PDF or TXT file.");
+      const text = raw.toLowerCase().replace(/\s+/g, " ");
+      const role = document.getElementById("role").value;
+      const required = roleSkills[role];
+      const found = required.filter(s => hasTerm(text, s));
+      const missing = required.filter(s => !hasTerm(text, s));
+      const detectedSections = Object.entries(sections)
+        .filter(([name, words]) => words.some(w => text.includes(w)))
+        .map(([name]) => name);
+      const score = Math.round((found.length / required.length * 70) + (detectedSections.length / 5 * 30));
+
+      document.getElementById("score").textContent = score + "/100";
+      document.getElementById("skillCount").textContent = found.length + "/" + required.length;
+      document.getElementById("sectionCount").textContent = detectedSections.length + "/5";
+      document.getElementById("scoreBar").style.width = score + "%";
+      document.getElementById("foundSkills").innerHTML = found.length ? found.map(s => `<span class="pill">${s}</span>`).join("") : "<p class='muted'>No target skills detected.</p>";
+      document.getElementById("missingSkills").innerHTML = missing.length ? missing.map(s => `<span class="pill missing">${s}</span>`).join("") : "<p class='muted'>All listed target skills were detected.</p>";
+
+      const tips = [];
+      if (!detectedSections.includes("Projects")) tips.push("Add a Projects section with 2–3 relevant projects, your contribution, and the technologies used.");
+      if (!detectedSections.includes("Education")) tips.push("Add a clearly labelled Education section.");
+      if (!detectedSections.includes("Contact details")) tips.push("Make your email address and professional links easy to find.");
+      if (missing.length) tips.push("If you genuinely know any missing skills, include them with evidence. Do not list skills you cannot explain.");
+      tips.push("Use measurable outcomes where possible, such as reducing processing time by 20%.");
+      tips.push("Tailor your resume to each job description and keep formatting simple and readable.");
+      document.getElementById("suggestions").innerHTML = tips.map(t => `<li>${t}</li>`).join("");
+      document.getElementById("resumeText").textContent = raw;
+      reportText = `RESUME ANALYSIS REPORT\nTarget role: ${role}\nPrototype match score: ${score}/100\nSkills found: ${found.join(", ") || "None"}\nSkills to consider: ${missing.join(", ") || "None"}\nSections detected: ${detectedSections.join(", ") || "None"}\n\nSuggestions:\n${tips.map(t => "- " + t).join("\n")}\n\nNote: This is a keyword-based prototype score, not an official ATS result.`;
+      document.getElementById("results").style.display = "block";
+      status.textContent = "Analysis complete.";
+      document.getElementById("results").scrollIntoView({behavior:"smooth"});
+    } catch (err) {
+      status.textContent = err.message;
+    }
+  });
+
+  document.getElementById("downloadBtn").addEventListener("click", () => {
+    const blob = new Blob([reportText], {type:"text/plain"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "resume_analysis_report.txt"; a.click();
+    URL.revokeObjectURL(url);
+  });
+</script>
+</body>
+</html>
